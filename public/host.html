@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Διαγωνισμός PM² — οθόνη παρουσίασης</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.lanes{background:var(--card);border-radius:14px;padding:8px 14px 6px;box-shadow:0 8px 24px rgba(28,106,136,.12)}
+.phases{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:5px}
+.phases div{font-family:var(--head);font-size:12px;color:var(--teal);text-align:center;background:var(--tint);border-radius:6px;padding:2px}
+.lane{position:relative;height:40px;border-bottom:2px dashed var(--line)}
+.lane:last-child{border-bottom:0}
+.lane .flag{position:absolute;right:2px;top:50%;transform:translateY(-50%);font-size:20px}
+.lane .gate{position:absolute;top:0;bottom:0;width:2px;background:var(--line)}
+.walker{position:absolute;bottom:2px;transform:translateX(-50%);transition:left 1s ease-out;display:flex;flex-direction:column;align-items:center}
+.walker svg{height:28px}
+.walker .nm{font-size:10px;color:var(--muted);white-space:nowrap}
+.pinbox{display:flex;gap:26px;align-items:center;flex-wrap:wrap}
+.qr{font-size:15px;color:var(--muted);line-height:1.6}
+.qr b{color:var(--ink);font-size:17px}
+.conf{position:fixed;inset:0;pointer-events:none;z-index:0}
+.win{text-align:center;padding:3vh 0;position:relative;z-index:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><h1>Διαγωνισμός PM²</h1><p id="sub">Οθόνη παρουσίασης</p></div>
+
+  <!-- LOBBY -->
+  <section id="lobby">
+    <div class="panel pinbox">
+      <div><div class="note">Κωδικός σύνδεσης</div><div class="big" id="pin">----</div></div>
+      <div class="qr">Οι ομάδες μπαίνουν από:<br><b id="url">…</b><br>και βάζουν το PIN.</div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <h3 style="font-size:20px;margin-bottom:8px">Ομάδες που συνδέθηκαν <span class="note" id="cnt"></span></h3>
+      <div class="chips" id="roster"><span class="note">Καμία ακόμη…</span></div>
+      <h3 style="font-size:20px;margin:18px 0 8px">Κεφάλαια PM² Guide</h3>
+      <div class="chips" id="chapters"></div>
+      <div class="row" style="margin-top:16px">
+        <label>Ερωτήσεις: <input id="nq" type="number" min="1" max="50" value="12" style="width:90px;display:inline-block"></label>
+        <label class="row" style="gap:8px"><input id="onlyc" type="checkbox" style="width:20px;height:20px"> Πόντοι ταχύτητας μόνο στις σωστές</label>
+        <button class="cta" id="startBtn" disabled>Έναρξη</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- GAME -->
+  <section id="game" class="hide">
+    <div class="lanes"><div class="phases"><div>Έναρξη</div><div>Σχεδιασμός</div><div>Εκτέλεση</div><div>Κλείσιμο</div></div><div id="lanes"></div></div>
+    <div class="row" style="justify-content:space-between;margin-top:12px">
+      <div><div class="note" id="prog"></div><div class="chips" id="badges" style="margin-top:6px"></div></div>
+      <div class="timer" id="timer">0,0<small>δευτερόλεπτα</small></div>
+    </div>
+    <div class="panel" style="margin-top:12px"><p class="qtext" id="qtext"></p></div>
+    <div class="opts" id="opts" style="margin-top:12px"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button class="cta teal" id="revealBtn">Δείξε την απάντηση</button>
+      <button class="cta hide" id="nextBtn">Επόμενη ερώτηση</button>
+    </div>
+  </section>
+
+  <!-- SCORES -->
+  <section id="scores" class="hide">
+    <table class="board"><thead><tr><th>#</th><th>Ομάδα</th><th>Σωστές</th><th>Χρόνος</th><th>Πόντοι</th></tr></thead><tbody id="sbody"></tbody></table>
+  </section>
+
+  <!-- OVER -->
+  <section id="over" class="hide">
+    <div class="win"><div class="note" id="winLbl">Νικήτρια ομάδα</div>
+      <h2 class="big" id="winName" style="margin:14px 0"></h2>
+      <div class="qtext" id="winPts"></div>
+      <div class="row" style="justify-content:center;margin-top:18px"><button class="cta" onclick="location.reload()">Νέο παιχνίδι</button></div>
+    </div>
+  </section>
+</div>
+<canvas class="conf" id="fw"></canvas>
+<script src="avatar.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=ms=>(ms/1000).toFixed(1).replace('.',',');
+const CHNAMES={'2':'2. Διοίκηση Έργων','3':'3. Επισκόπηση PM²','4':'4. Οργάνωση & Ρόλοι','5':'5. Φάση Έναρξης','6':'6. Φάση Σχεδιασμού','7':'7. Φάση Εκτέλεσης','8':'8. Φάση Κλεισίματος','9':'9. Παρακολούθηση & Έλεγχος','B':'Παρ. Β: Πλάνα & Logs','C':'Παρ. Γ: Εργαλεία & Τεχνικές'};
+let ws,pin=localStorage.getItem('pm2host.pin'),teams=[],chapters=[],selected=[],maxPts=1,raf=0,t0=0,total=12;
+
+function connect(){
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+  ws.onopen=()=>ws.send(JSON.stringify(pin?{type:'rehost',pin}:{type:'host'}));
+  ws.onclose=()=>{$('sub').textContent='Χάθηκε η σύνδεση… επανασύνδεση';setTimeout(connect,1500)};
+  ws.onmessage=e=>handle(JSON.parse(e.data));
+}
+const sendMsg=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+
+function handle(m){
+  if(m.type==='stale'){localStorage.removeItem('pm2host.pin');pin=null;sendMsg({type:'host'});return}
+  if(m.type==='hosted'){pin=m.pin;localStorage.setItem('pm2host.pin',pin);$('pin').textContent=pin;
+    $('url').textContent=location.origin+'/play';$('sub').textContent='Οθόνη παρουσίασης';
+    chapters=Object.entries(m.chapters).sort();selected=chapters.map(c=>c[0]);renderChapters();}
+  if(m.type==='lobby'){teams=m.teams;total=m.config.questions;renderRoster();if(!m.started)show('lobby');}
+  if(m.type==='started'){maxPts=total*2*Math.max(1,teams.length-1);buildLanes();show('game');}
+  if(m.type==='question')question(m);
+  if(m.type==='answered')markAnswered(m.teamId,m.ms);
+  if(m.type==='reveal')reveal(m);
+  if(m.type==='over')over(m);
+}
+function show(id){['lobby','game','scores','over'].forEach(s=>$(s).classList.toggle('hide',s!==id&&!(id==='game'&&s==='scores'&&false)));}
+
+function renderChapters(){
+  $('chapters').innerHTML=chapters.map(([c,n])=>`<button data-ch="${c}" aria-pressed="${selected.includes(c)}">${CHNAMES[c]||c}<small>${n}</small></button>`).join('');
+}
+$('chapters').addEventListener('click',e=>{const b=e.target.closest('button[data-ch]');if(!b)return;const c=b.dataset.ch;
+  selected=selected.includes(c)?selected.filter(x=>x!==c):selected.concat(c);if(!selected.length)selected=[c];renderChapters();pushCfg();});
+$('nq').addEventListener('change',pushCfg); $('onlyc').addEventListener('change',pushCfg);
+function pushCfg(){sendMsg({type:'config',questions:+$('nq').value||12,chapters:selected,speedOnlyCorrect:$('onlyc').checked});}
+function renderRoster(){
+  $('cnt').textContent=teams.length?`(${teams.length})`:'';
+  $('roster').innerHTML=teams.length?teams.map(t=>`<span class="pill"><i style="background:${t.color}"></i>${esc(t.name)}${t.online?'':' (εκτός)'}</span>`).join(''):'<span class="note">Καμία ακόμη…</span>';
+  $('startBtn').disabled=teams.length<1;
+}
+$('startBtn').addEventListener('click',()=>{pushCfg();sendMsg({type:'start'})});
+$('revealBtn').addEventListener('click',()=>sendMsg({type:'reveal'}));
+$('nextBtn').addEventListener('click',()=>sendMsg({type:'next'}));
+
+function buildLanes(){
+  $('lanes').innerHTML=teams.map(t=>`<div class="lane"><span class="gate" style="left:25%"></span><span class="gate" style="left:50%"></span><span class="gate" style="left:75%"></span><span class="flag">🏁</span>
+    <div class="walker" data-w="${t.id}" style="left:2%"><span class="nm">${esc(t.name)}</span>${avatarSVG(t.color)}</div></div>`).join('');
+}
+function place(){teams.forEach(t=>{const w=document.querySelector(`[data-w="${t.id}"]`);if(w)w.style.left=(2+(maxPts?t.pts/maxPts:0)*92)+'%'});}
+
+function question(m){
+  $('prog').textContent=`Ερώτηση ${m.n} από ${m.total} — ${CHNAMES[m.chapter]||''}`;
+  $('qtext').textContent=m.q;
+  $('opts').innerHTML=m.options.map((o,i)=>`<div class="opt" data-i="${i}"><span class="k">${i+1}</span><span>${esc(o)}</span></div>`).join('');
+  $('badges').innerHTML=teams.map(t=>`<span class="pill" data-b="${t.id}"><i style="background:${t.color}"></i>${esc(t.name)}</span>`).join('');
+  $('revealBtn').classList.remove('hide'); $('nextBtn').classList.add('hide');
+  $('scores').classList.add('hide'); show('game');
+  t0=m.startedAt; const tm=$('timer'); tm.classList.remove('stopped');
+  cancelAnimationFrame(raf);
+  (function tick(){ if($('timer').classList.contains('stopped'))return;
+    tm.innerHTML=fmt(Date.now()-t0)+'<small>δευτερόλεπτα</small>'; raf=requestAnimationFrame(tick); })();
+}
+function markAnswered(id,ms){const b=document.querySelector(`[data-b="${id}"]`);if(b){b.classList.add('on');b.insertAdjacentHTML('beforeend',` <b>${fmt(ms)}</b>`);}}
+function reveal(m){
+  $('timer').classList.add('stopped'); cancelAnimationFrame(raf);
+  document.querySelectorAll('.opt').forEach((el,i)=>el.classList.add(i===m.correct?'right':'dim'));
+  teams=m.teams; place();
+  $('badges').innerHTML=teams.map(t=>{const g=m.gains[t.id]||{};const got=(g.base||0)+(g.speed||0);
+    return `<span class="pill" style="${g.correct?'outline:2px solid var(--ok)':(g.choice==null?'opacity:.5':'outline:2px solid var(--bad)')}"><i style="background:${t.color}"></i>${esc(t.name)} ${g.choice==null?'—':fmt(g.ms)+' δ'} <b>+${got}</b></span>`}).join('');
+  $('revealBtn').classList.add('hide'); $('nextBtn').classList.remove('hide');
+  $('nextBtn').textContent=m.last?'Τελική κατάταξη':'Επόμενη ερώτηση';
+  if(m.last)$('nextBtn').onclick=()=>sendMsg({type:'finish'});
+  renderScores(); $('scores').classList.remove('hide');
+}
+function renderScores(){
+  const r=teams.slice().sort((a,b)=>b.pts-a.pts||a.time-b.time);
+  $('sbody').innerHTML=r.map((t,i)=>`<tr class="${i===0?'lead':''}"><td>${i+1}</td><td><span class="nm"><i style="background:${t.color}"></i>${esc(t.name)}</span></td><td>${t.corr}/${t.ans}</td><td>${fmt(t.time)} δ</td><td>${t.pts}</td></tr>`).join('');
+}
+function over(m){
+  const w=m.ranking[0];
+  $('winName').textContent=w.name; $('winName').style.background=w.color;
+  $('winPts').textContent=`${w.pts} πόντοι, ${w.corr} σωστές στις ${w.ans}, ${fmt(w.time)} δ`;
+  teams=m.ranking; renderScores();
+  ['lobby','game'].forEach(s=>$(s).classList.add('hide'));
+  $('over').classList.remove('hide'); $('scores').classList.remove('hide');
+  $('over').parentNode.insertBefore($('over'),$('scores'));
+  fireworks();
+}
+function fireworks(){
+  const cv=$('fw'),cx=cv.getContext('2d');const dpr=Math.min(2,devicePixelRatio||1);
+  const fit=()=>{cv.width=innerWidth*dpr;cv.height=innerHeight*dpr};fit();addEventListener('resize',fit);
+  const cols=['#F2C07A','#D98E2B','#7FC0DA','#FFFFFF','#FFD84D','#FF6F59','#9BE15D'];const R=[],S=[];let last=0;const stop=performance.now()+14000;
+  (function f(now){cx.globalCompositeOperation='destination-out';cx.fillStyle='rgba(0,0,0,.2)';cx.fillRect(0,0,cv.width,cv.height);cx.globalCompositeOperation='source-over';
+    if(now<stop&&now-last>420){R.push({x:(.15+Math.random()*.7)*cv.width,y:cv.height,vy:-(11+Math.random()*4)*dpr,ty:(.15+Math.random()*.3)*cv.height,c:cols[Math.random()*cols.length|0]});last=now}
+    for(let i=R.length-1;i>=0;i--){const r=R[i];r.y+=r.vy;r.vy+=.12*dpr;cx.fillStyle=r.c;cx.beginPath();cx.arc(r.x,r.y,2.4*dpr,0,7);cx.fill();
+      if(r.y<=r.ty||r.vy>=0){for(let k=0;k<80;k++){const a=Math.PI*2*k/80,v=(3+Math.random()*3)*dpr*(.6+Math.random()*.4);S.push({x:r.x,y:r.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:1,c:r.c})}R.splice(i,1)}}
+    for(let i=S.length-1;i>=0;i--){const p=S[i];p.x+=p.vx;p.y+=p.vy;p.vx*=.985;p.vy=p.vy*.985+.05*dpr;p.l-=.011;
+      if(p.l<=0){S.splice(i,1);continue}cx.globalAlpha=p.l;cx.fillStyle=p.c;cx.beginPath();cx.arc(p.x,p.y,2.2*dpr,0,7);cx.fill();cx.globalAlpha=1}
+    if(now<stop||R.length||S.length)requestAnimationFrame(f);else cx.clearRect(0,0,cv.width,cv.height);})(performance.now());
+}
+connect();
+</script>
+</body>
+</html>

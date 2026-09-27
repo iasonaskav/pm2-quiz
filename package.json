@@ -1,0 +1,14 @@
+{
+  "name": "pm2-quiz-multiplayer",
+  "version": "1.0.0",
+  "description": "PM² team quiz — host screen + team controllers over WebSocket",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {}
+}

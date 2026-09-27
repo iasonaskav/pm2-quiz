@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Διαγωνισμός PM² — ομάδα</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.wrap{max-width:640px}
+.you{display:flex;align-items:center;gap:10px;font-family:var(--head);font-size:22px}
+.you i{width:18px;height:18px;border-radius:50%}
+.opt{cursor:pointer;min-height:66px}
+.opt:hover{border-color:var(--teal)}
+.state{text-align:center;padding:26px 10px}
+.state .big2{font-family:var(--head);font-size:clamp(26px,7vw,44px);color:var(--teal)}
+.mini{display:flex;flex-direction:column;gap:6px}
+.mini div{display:flex;justify-content:space-between;background:var(--card);border-radius:10px;padding:7px 12px;font-size:15px}
+.err{color:var(--bad);font-size:15px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- JOIN -->
+  <section id="join">
+    <div class="brand"><h1>Διαγωνισμός PM²</h1></div>
+    <div class="panel" style="margin-top:14px;display:flex;flex-direction:column;gap:12px">
+      <label>PIN παιχνιδιού<input id="pin" inputmode="numeric" maxlength="4" placeholder="1234" autocomplete="off"></label>
+      <label>Όνομα ομάδας<input id="name" maxlength="20" placeholder="π.χ. Αετοί"></label>
+      <div class="err hide" id="err"></div>
+      <button class="cta" id="joinBtn">Σύνδεση</button>
+      <p class="note">Το PIN το δείχνει η οθόνη του εκπαιδευτή.</p>
+    </div>
+  </section>
+
+  <!-- GAME -->
+  <section id="game" class="hide">
+    <div class="row" style="justify-content:space-between">
+      <div class="you"><i id="dot"></i><span id="me"></span></div>
+      <div class="pill">Πόντοι <b id="pts" style="font-family:var(--head);font-size:19px">&nbsp;0</b></div>
+    </div>
+
+    <div id="waiting" class="panel state" style="margin-top:12px">
+      <div class="big2">Συνδεθήκατε!</div>
+      <p class="note">Περιμένετε να ξεκινήσει ο εκπαιδευτής…</p>
+    </div>
+
+    <div id="qbox" class="hide">
+      <div class="note" id="prog" style="margin:10px 0 6px"></div>
+      <div class="panel"><p class="qtext" id="qtext"></p></div>
+      <div class="opts" id="opts" style="margin-top:10px;grid-template-columns:1fr"></div>
+    </div>
+
+    <div id="sent" class="panel state hide" style="margin-top:12px">
+      <div class="big2" id="sentTime"></div>
+      <p class="note">Η απάντηση καταγράφηκε. Περιμένετε τις υπόλοιπες ομάδες…</p>
+    </div>
+
+    <div id="res" class="panel state hide" style="margin-top:12px">
+      <div class="big2" id="verdict"></div>
+      <p id="rtext" style="margin:8px 0 0"></p>
+      <p class="note" id="gain"></p>
+      <div class="mini" id="mini" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- OVER -->
+  <section id="over" class="hide">
+    <div class="panel state">
+      <div class="note">Τελική κατάταξη</div>
+      <div class="big2" id="place" style="margin:10px 0"></div>
+      <div class="mini" id="finalList"></div>
+    </div>
+  </section>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=ms=>(ms/1000).toFixed(1).replace('.',',');
+let ws,me=null,locked=false;
+const qs=new URLSearchParams(location.search);
+$('pin').value=qs.get('pin')||localStorage.getItem('pm2play.pin')||'';
+$('name').value=localStorage.getItem('pm2play.name')||'';
+
+function connect(cb){
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+  ws.onopen=cb;
+  ws.onmessage=e=>handle(JSON.parse(e.data));
+  ws.onclose=()=>{ if(me) setTimeout(()=>connect(()=>send({type:'join',pin:localStorage.getItem('pm2play.pin'),name:me.name})),1500); };
+}
+const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+$('joinBtn').addEventListener('click',()=>{
+  const pin=$('pin').value.trim(), name=$('name').value.trim();
+  if(!/^\d{4}$/.test(pin)) return fail('Το PIN είναι 4 ψηφία.');
+  localStorage.setItem('pm2play.pin',pin); localStorage.setItem('pm2play.name',name);
+  connect(()=>send({type:'join',pin,name}));
+});
+$('name').addEventListener('keydown',e=>{if(e.key==='Enter')$('joinBtn').click()});
+function fail(msg){$('err').textContent=msg;$('err').classList.remove('hide')}
+
+function handle(m){
+  if(m.type==='error') return fail(m.message);
+  if(m.type==='joined'){me=m.you;$('me').textContent=me.name;$('dot').style.background=me.color;
+    $('join').classList.add('hide');$('game').classList.remove('hide');}
+  if(m.type==='lobby'&&me){const t=m.teams.find(x=>x.id===me.id);if(t)$('pts').textContent=' '+t.pts;}
+  if(m.type==='question'){
+    locked=false;
+    $('waiting').classList.add('hide');$('sent').classList.add('hide');$('res').classList.add('hide');$('qbox').classList.remove('hide');
+    $('prog').textContent=`Ερώτηση ${m.n} από ${m.total}`;
+    $('qtext').textContent=m.q;
+    $('opts').innerHTML=m.options.map((o,i)=>`<button class="opt" data-i="${i}"><span class="k">${i+1}</span><span>${esc(o)}</span></button>`).join('');
+  }
+  if(m.type==='received'){$('qbox').classList.add('hide');$('sent').classList.remove('hide');$('sentTime').textContent=fmt(m.ms)+' δευτερόλεπτα';}
+  if(m.type==='reveal'){
+    const g=m.gains[me.id]||{}; const got=(g.base||0)+(g.speed||0);
+    $('qbox').classList.add('hide');$('sent').classList.add('hide');$('res').classList.remove('hide');
+    $('verdict').textContent=g.choice==null?'Δεν απαντήσατε':(g.correct?'Σωστά!':'Λάθος');
+    $('verdict').style.color=g.correct?'var(--ok)':'var(--bad)';
+    $('rtext').textContent='Η σωστή απάντηση ήταν: '+m.correctText;
+    $('gain').textContent=g.choice==null?'':`+${got} πόντοι  (${g.base} ορθότητα, ${g.speed} ταχύτητα) σε ${fmt(g.ms)} δ`;
+    const r=m.teams.slice().sort((a,b)=>b.pts-a.pts||a.time-b.time);
+    $('mini').innerHTML=r.map((t,i)=>`<div><span>${i+1}. ${esc(t.name)}${t.id===me.id?' (εσείς)':''}</span><b>${t.pts}</b></div>`).join('');
+    const mine=m.teams.find(t=>t.id===me.id); if(mine)$('pts').textContent=' '+mine.pts;
+  }
+  if(m.type==='over'){
+    $('game').classList.add('hide');$('over').classList.remove('hide');
+    const i=m.ranking.findIndex(t=>t.id===me.id);
+    $('place').textContent=i===0?'🏆 Νικήσατε!':`${i+1}η θέση`;
+    $('finalList').innerHTML=m.ranking.map((t,k)=>`<div><span>${k+1}. ${esc(t.name)}${t.id===me.id?' (εσείς)':''}</span><b>${t.pts}</b></div>`).join('');
+  }
+}
+$('opts').addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b||locked)return;locked=true;
+  document.querySelectorAll('.opt').forEach(x=>x.disabled=true); b.classList.add('right');
+  send({type:'answer',choice:+b.dataset.i});});
+document.addEventListener('keydown',e=>{if(/^[1-4]$/.test(e.key)&&!locked){const b=document.querySelector(`.opt[data-i="${+e.key-1}"]`);if(b)b.click()}});
+</script>
+</body>
+</html>
