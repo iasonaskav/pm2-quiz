@@ -25,7 +25,7 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><h1>Διαγωνισμός PM²</h1><p id="sub">Οθόνη παρουσίασης</p></div>
+  <div class="brand"><h1>Διαγωνισμός PM²</h1><div class="row"><p id="sub">Οθόνη παρουσίασης</p><button id="resetBtn" style="border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;padding:6px 14px;font-size:14px">↺ Νέο παιχνίδι</button></div></div>
 
   <!-- LOBBY -->
   <section id="lobby">
@@ -71,7 +71,7 @@
     <div class="win"><div class="note" id="winLbl">Νικήτρια ομάδα</div>
       <h2 class="big" id="winName" style="margin:14px 0"></h2>
       <div class="qtext" id="winPts"></div>
-      <div class="row" style="justify-content:center;margin-top:18px"><button class="cta" onclick="location.reload()">Νέο παιχνίδι</button></div>
+      <div class="row" style="justify-content:center;margin-top:18px"><button class="cta" onclick="newGame()">Νέο παιχνίδι</button></div>
     </div>
   </section>
 </div>
@@ -181,6 +181,9 @@ function fireworks(){
       if(p.l<=0){S.splice(i,1);continue}cx.globalAlpha=p.l;cx.fillStyle=p.c;cx.beginPath();cx.arc(p.x,p.y,2.2*dpr,0,7);cx.fill();cx.globalAlpha=1}
     if(now<stop||R.length||S.length)requestAnimationFrame(f);else cx.clearRect(0,0,cv.width,cv.height);})(performance.now());
 }
+/* new game: forget the old PIN so the server opens a fresh room */
+function newGame(){localStorage.removeItem('pm2host.pin');location.reload();}
+$('resetBtn').addEventListener('click',()=>{if(confirm('Νέο παιχνίδι; Θα δημιουργηθεί νέο PIN και οι ομάδες θα πρέπει να ξαναμπούν.'))newGame();});
 connect();
 </script>
 </body>
