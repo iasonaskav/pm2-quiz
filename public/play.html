@@ -116,7 +116,7 @@ function handle(m){
     $('verdict').textContent=g.choice==null?'Δεν απαντήσατε':(g.correct?'Σωστά!':'Λάθος');
     $('verdict').style.color=g.correct?'var(--ok)':'var(--bad)';
     $('rtext').textContent='Η σωστή απάντηση ήταν: '+m.correctText;
-    $('gain').textContent=g.choice==null?'':`+${got} πόντοι  (${g.base} ορθότητα, ${g.speed} ταχύτητα) σε ${fmt(g.ms)} δ`;
+    $('gain').textContent=g.choice==null?'':(m.speed?`+${got} πόντοι  (${g.base} ορθότητα, ${g.speed} ταχύτητα) σε ${fmt(g.ms)} δ`:`+${got} πόντοι σε ${fmt(g.ms)} δ`);
     const r=m.teams.slice().sort((a,b)=>b.pts-a.pts||a.time-b.time);
     $('mini').innerHTML=r.map((t,i)=>`<div><span>${i+1}. ${esc(t.name)}${t.id===me.id?' (εσείς)':''}</span><b>${t.pts}</b></div>`).join('');
     const mine=m.teams.find(t=>t.id===me.id); if(mine)$('pts').textContent=' '+mine.pts;

@@ -9,12 +9,12 @@
 .lanes{background:var(--card);border-radius:14px;padding:8px 14px 6px;box-shadow:0 8px 24px rgba(28,106,136,.12)}
 .phases{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:5px}
 .phases div{font-family:var(--head);font-size:12px;color:var(--teal);text-align:center;background:var(--tint);border-radius:6px;padding:2px}
-.lane{position:relative;height:40px;border-bottom:2px dashed var(--line)}
+.lane{position:relative;height:var(--laneH,40px);border-bottom:2px dashed var(--line)}
 .lane:last-child{border-bottom:0}
 .lane .flag{position:absolute;right:2px;top:50%;transform:translateY(-50%);font-size:20px}
 .lane .gate{position:absolute;top:0;bottom:0;width:2px;background:var(--line)}
 .walker{position:absolute;bottom:2px;transform:translateX(-50%);transition:left 1s ease-out;display:flex;flex-direction:column;align-items:center}
-.walker svg{height:28px}
+.walker svg{height:calc(var(--laneH,40px) * .7)}
 .walker .nm{font-size:10px;color:var(--muted);white-space:nowrap}
 .pinbox{display:flex;gap:26px;align-items:center;flex-wrap:wrap}
 .qr{font-size:15px;color:var(--muted);line-height:1.6}
@@ -40,7 +40,7 @@
       <div class="chips" id="chapters"></div>
       <div class="row" style="margin-top:16px">
         <label>Ερωτήσεις: <input id="nq" type="number" min="1" max="50" value="12" style="width:90px;display:inline-block"></label>
-        <label class="row" style="gap:8px"><input id="onlyc" type="checkbox" style="width:20px;height:20px"> Πόντοι ταχύτητας μόνο στις σωστές</label>
+        <label>Πόντοι ταχύτητας: <select id="speed" style="font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink)"><option value="all">Ναι, σε όσες απαντούν</option><option value="correct">Ναι, μόνο στις σωστές</option><option value="off">Όχι, μόνο ορθότητα</option></select></label>
         <button class="cta" id="startBtn" disabled>Έναρξη</button>
       </div>
     </div>
@@ -82,7 +82,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=ms=>(ms/1000).toFixed(1).replace('.',',');
 const CHNAMES={'2':'2. Διοίκηση Έργων','3':'3. Επισκόπηση PM²','4':'4. Οργάνωση & Ρόλοι','5':'5. Φάση Έναρξης','6':'6. Φάση Σχεδιασμού','7':'7. Φάση Εκτέλεσης','8':'8. Φάση Κλεισίματος','9':'9. Παρακολούθηση & Έλεγχος','B':'Παρ. Β: Πλάνα & Logs','C':'Παρ. Γ: Εργαλεία & Τεχνικές'};
-let ws,pin=localStorage.getItem('pm2host.pin'),teams=[],chapters=[],selected=[],maxPts=1,raf=0,t0=0,total=12;
+let speedMode='all',ws,pin=localStorage.getItem('pm2host.pin'),teams=[],chapters=[],selected=[],maxPts=1,raf=0,t0=0,total=12;
 
 function connect(){
   ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
@@ -97,8 +97,8 @@ function handle(m){
   if(m.type==='hosted'){pin=m.pin;localStorage.setItem('pm2host.pin',pin);$('pin').textContent=pin;
     $('url').textContent=location.origin+'/play';$('sub').textContent='Οθόνη παρουσίασης';
     chapters=Object.entries(m.chapters).sort();selected=chapters.map(c=>c[0]);renderChapters();}
-  if(m.type==='lobby'){teams=m.teams;total=m.config.questions;renderRoster();if(!m.started)show('lobby');}
-  if(m.type==='started'){maxPts=total*2*Math.max(1,teams.length-1);buildLanes();show('game');}
+  if(m.type==='lobby'){teams=m.teams;total=m.config.questions;speedMode=m.config.speedMode||'all';if(!m.started)$('speed').value=speedMode;renderRoster();if(!m.started)show('lobby');}
+  if(m.type==='started'){maxPts=total*(speedMode==='off'?1:2)*Math.max(1,teams.length-1);buildLanes();show('game');}
   if(m.type==='question')question(m);
   if(m.type==='answered')markAnswered(m.teamId,m.ms);
   if(m.type==='reveal')reveal(m);
@@ -111,8 +111,8 @@ function renderChapters(){
 }
 $('chapters').addEventListener('click',e=>{const b=e.target.closest('button[data-ch]');if(!b)return;const c=b.dataset.ch;
   selected=selected.includes(c)?selected.filter(x=>x!==c):selected.concat(c);if(!selected.length)selected=[c];renderChapters();pushCfg();});
-$('nq').addEventListener('change',pushCfg); $('onlyc').addEventListener('change',pushCfg);
-function pushCfg(){sendMsg({type:'config',questions:+$('nq').value||12,chapters:selected,speedOnlyCorrect:$('onlyc').checked});}
+$('nq').addEventListener('change',pushCfg); $('speed').addEventListener('change',pushCfg);
+function pushCfg(){sendMsg({type:'config',questions:+$('nq').value||12,chapters:selected,speedMode:$('speed').value});}
 function renderRoster(){
   $('cnt').textContent=teams.length?`(${teams.length})`:'';
   $('roster').innerHTML=teams.length?teams.map(t=>`<span class="pill"><i style="background:${t.color}"></i>${esc(t.name)}${t.online?'':' (εκτός)'}</span>`).join(''):'<span class="note">Καμία ακόμη…</span>';
@@ -123,6 +123,9 @@ $('revealBtn').addEventListener('click',()=>sendMsg({type:'reveal'}));
 $('nextBtn').addEventListener('click',()=>sendMsg({type:'next'}));
 
 function buildLanes(){
+  /* many teams: shrink lanes so they all fit on screen */
+  const h=teams.length<=8?40:Math.max(22,Math.floor(320/teams.length));
+  document.documentElement.style.setProperty('--laneH',h+'px');
   $('lanes').innerHTML=teams.map(t=>`<div class="lane"><span class="gate" style="left:25%"></span><span class="gate" style="left:50%"></span><span class="gate" style="left:75%"></span><span class="flag">🏁</span>
     <div class="walker" data-w="${t.id}" style="left:2%"><span class="nm">${esc(t.name)}</span>${avatarSVG(t.color)}</div></div>`).join('');
 }
