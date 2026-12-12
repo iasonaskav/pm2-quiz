@@ -10,6 +10,8 @@ const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const QUESTIONS = JSON.parse(fs.readFileSync(path.join(PUB, 'questions.json'), 'utf8'));
 const COLORS = ['#1C6A88','#D98E2B','#6A8F3A','#8E4C74','#405E84','#2E9E9A','#B8472F','#8A5A12'];
+/* after the 8 base colours, generate distinct hues (golden-angle spacing) */
+const colorFor = i => i < COLORS.length ? COLORS[i] : `hsl(${Math.round((i*137.508)%360)},55%,40%)`;
 const MIME = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.jpg':'image/jpeg','.png':'image/png','.svg':'image/svg+xml'};
 
 /* ---------- static files ---------- */
@@ -84,7 +86,8 @@ function reveal(room) {
   const n = Math.max(2, room.teams.length);
   const answered = room.teams.filter(t => t.answer != null);
   const correct = answered.filter(t => t.answer === room.q.a);
-  const forSpeed = room.config.speedOnlyCorrect ? correct : answered;
+  const mode = room.config.speedMode;
+  const forSpeed = mode === 'off' ? [] : (mode === 'correct' ? correct : answered);
   const ranked = forSpeed.slice().sort((a,b) => a.ms - b.ms);
   const gain = {};
   room.teams.forEach(t => { gain[t.id] = { correct:false, base:0, speed:0, ms:t.ms, choice:t.answer }; });
@@ -92,7 +95,7 @@ function reveal(room) {
   ranked.forEach((t, i) => { const p = Math.max(0, n-1-i); t.pts += p; gain[t.id].speed = p; });
   room.teams.forEach(t => { if (t.answer != null) { t.ans++; t.time += t.ms; } });
   broadcast(room, { type:'reveal', correct:room.q.a, correctText:room.q.o[room.q.a],
-                    gains:gain, teams:publicTeams(room), last:room.qIndex >= room.config.questions });
+                    gains:gain, speed:mode !== 'off', teams:publicTeams(room), last:room.qIndex >= room.config.questions });
 }
 
 function finish(room) {
@@ -112,7 +115,7 @@ wss.on('connection', ws => {
     if (m.type === 'host') {                       // open a new room
       const pin = newPin();
       const room = { pin, hosts:[ws], teams:[], started:false, phase:'lobby', deck:[], qIndex:0, q:null, t0:0,
-                     config:{ questions:12, chapters:[...new Set(QUESTIONS.map(q=>q.ch))].sort(), speedOnlyCorrect:false },
+                     config:{ questions:12, chapters:[...new Set(QUESTIONS.map(q=>q.ch))].sort(), speedMode:'all' },
                      created:Date.now() };
       rooms.set(pin, room);
       ws.room = room; ws.role = 'host';
@@ -137,8 +140,7 @@ wss.on('connection', ws => {
                   send(ws, { type:'joined', pin:room.pin, you:{ id:back.id, name:back.name, color:back.color } });
                   pushState(room); return; }
       if (room.started) return send(ws, { type:'error', message:'Το παιχνίδι έχει ήδη ξεκινήσει.' });
-      if (room.teams.length >= 8) return send(ws, { type:'error', message:'Το παιχνίδι είναι γεμάτο (8 ομάδες).' });
-      const team = { id:'t'+(room.teams.length+1), name, color:COLORS[room.teams.length], ws,
+      const team = { id:'t'+(room.teams.length+1), name, color:colorFor(room.teams.length), ws,
                      pts:0, corr:0, ans:0, time:0, answer:null, ms:null };
       room.teams.push(team); ws.room = room; ws.role = 'team'; ws.team = team;
       send(ws, { type:'joined', pin:room.pin, you:{ id:team.id, name:team.name, color:team.color } });
@@ -152,7 +154,7 @@ wss.on('connection', ws => {
       if (m.type === 'config' && !room.started) {
         if (Number.isFinite(m.questions)) room.config.questions = Math.min(50, Math.max(1, m.questions|0));
         if (Array.isArray(m.chapters) && m.chapters.length) room.config.chapters = m.chapters;
-        if (typeof m.speedOnlyCorrect === 'boolean') room.config.speedOnlyCorrect = m.speedOnlyCorrect;
+        if (['off','all','correct'].includes(m.speedMode)) room.config.speedMode = m.speedMode;
         pushState(room);
       }
       if (m.type === 'start' && !room.started && room.teams.length >= 1) {
